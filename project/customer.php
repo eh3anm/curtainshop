@@ -1,317 +1,175 @@
-<!-- customer.php -->
 <?php
-include("db_connect.php");
+declare(strict_types=1);
 
-// پیام‌ها
-$add_message = "";
-$edit_message = "";
-$delete_message = "";
-$status = "";
+require_once __DIR__ . '/db_connect.php';
+require_once __DIR__ . '/includes/layout.php';
 
+$message = '';
+$status = '';
 
-// بررسی ارسال فرم برای افزودن مشتری
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['action'])) {
-    if ($_POST['action'] == "add_customer") {
-        $id = $_POST['id'];
-        $Address = $_POST['Address'];
-        $JoinDate = $_POST['JoinDate'];
-    
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    if (!verify_csrf()) {
+        $message = 'توکن امنیتی فرم نامعتبر است.';
+        $status = 'error';
+    } else {
+        $action = (string) $_POST['action'];
         try {
-            $stmt = $conn->prepare("CALL add_customer(?, ?, ?)");
-            $stmt->bind_param("iss", $id, $Address, $JoinDate);
-            $stmt->execute();
-    
-            $add_message = "اطلاعات مشتری با موفقیت ذخیره شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $add_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "edit_customer") {
-        $id = $_POST['id'];
-        $Address = $_POST['Address'];
-        $JoinDate = $_POST['JoinDate'];
-    
-        try {
-            $stmt = $conn->prepare("CALL edit_customer(?, ?, ?)");
-            $stmt->bind_param("iss", $id, $Address, $JoinDate);
-            $stmt->execute();
-    
-            $edit_message = "اطلاعات مشتری با موفقیت ویرایش شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $edit_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "delete_customer") {
-        $id = intval($_POST['id']);
-    
-        try {
-            $stmt = $conn->prepare("CALL delete_customer(?)");
-            $stmt->bind_param("i", $id);
-            $stmt->execute();
-    
-            $delete_message = "اطلاعات مشتری با موفقیت حذف شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $delete_message = $e->getMessage();
-            $status = "error";
+            if ($action === 'add_customer') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $address = trim((string) ($_POST['Address'] ?? ''));
+                $joinDate = trim((string) ($_POST['JoinDate'] ?? ''));
+
+                $stmt = $conn->prepare('CALL add_customer(?, ?, ?)');
+                $stmt->bind_param('iss', $id, $address, $joinDate);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'مشتری با موفقیت ثبت شد.';
+                $status = 'success';
+            } elseif ($action === 'edit_customer') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $address = trim((string) ($_POST['Address'] ?? ''));
+                $joinDate = trim((string) ($_POST['JoinDate'] ?? ''));
+
+                $stmt = $conn->prepare('CALL edit_customer(?, ?, ?)');
+                $stmt->bind_param('iss', $id, $address, $joinDate);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'اطلاعات مشتری با موفقیت ویرایش شد.';
+                $status = 'success';
+            } elseif ($action === 'delete_customer') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $stmt = $conn->prepare('CALL delete_customer(?)');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'مشتری با موفقیت حذف شد.';
+                $status = 'success';
+            }
+        } catch (Throwable $ex) {
+            $message = 'خطا در عملیات: ' . $ex->getMessage();
+            $status = 'error';
         }
     }
 }
 
-// دریافت اطلاعات مشتری
-$customers = [];
-$sql = "CALL GetCustomerInfo()";  // فراخوانی پروسیجر
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $customers[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
+$customers = fetch_proc($conn, 'CALL GetCustomerInfo()');
+$persons = fetch_proc($conn, 'CALL GetPersonInfo()');
+$conn->close();
 
-// دریافت اطلاعات شخص
-$persons = [];
-$sql = "CALL GetPersonInfo()";  // فراخوانی پروسیجر
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $persons[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
-
+render_page_start('مدیریت مشتریان', 'customer');
 ?>
-
-<!DOCTYPE html>
-<html lang="fa">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مدیریت افراد</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://fonts.bunny.net/css?family=vazirmatn:400,500,700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-
-<!-- Home Button -->
-<a href="http://localhost/jahed/index.html" class="home-btn" id="homeBtn">
-    <i class="fas fa-home"></i>
-    <span>صفحه اصلی</span>
-</a>
-
-<!--برای لودینگ-->
-<div id="loading" class="loading-overlay">
-    <span class="loader"></span>
+<div class="page-header">
+  <div>
+    <h1>مدیریت مشتریان</h1>
+    <p>ثبت نشانی نصب و تاریخ عضویت مشتریان پرده‌سرا</p>
+  </div>
 </div>
 
-<div class="sidebar">
-    <h3>فرم‌ها</h3>
-    <ul>
-        <li><a href="person.php"><i class="fas fa-user"></i> شخص</a></li>
-        <li><a href="employee.php"><i class="fas fa-briefcase"></i> کارمند</a></li>
-        <li><a href="customer.php"><i class="fas fa-user-tie"></i> مشتری</a></li>
-        <li><a href="order.php"><i class="fas fa-shopping-cart"></i> سفارشات</a></li>
-        <li><a href="curtain.php"><i class="fas fa-window-maximize"></i> پرده</a></li>
-        <li><a href="peyment.php"><i class="fas fa-wallet"></i> پرداخت</a></li>
-    </ul>
-</div>
+<?php render_flash($message, $status); ?>
 
-
-<div class="container mt-5">
-    <!-- نمایش پیام‌ها -->
-    <?php if (!empty($add_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $add_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($edit_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $edit_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($delete_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $delete_message; ?>
-        </div>
-    <?php endif; ?>
-
-
-    <h2 class="text-center mb-4">اطلاعات مشتری</h2>
-    <button id="toggle-add-form" class="btn btn-primary mb-3">اضافه کردن مشتری</button>
-    <div id="add-form" style="display: none;">
-        <!-- فرم اطلاعات شخص-->
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="add_customer">
-            <div class="mb-3">
-                <label for="id" class="form-label">کدملی شخص</label>
-                <select name="id" class="form-select" required>
-                    <option value="" disabled selected>انتخاب شخص</option>
-                    <?php foreach ($persons as $person): ?>
-                    <option value="<?php echo $person['PersonID']; ?>">
-                        <?php echo "کدملی: ".$person['PersonID']. " - ".$person['FirstName'] . " - " . $person['LastName']." - ".$person['PhoneNumber'] . " - " . $person['Email']; ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    <label for="Address" class="form-label">آدرس</label>
-                    <input type="text" class="form-control" id="Address" name="Address" required  oninvalid="this.setCustomValidity('آدرس مورد نیاز است')"
-                           oninput="this.setCustomValidity('')">
-                </div>
-                <div class="col-md-6 mb-3">
-                    <label for="JoinDate" class="form-label">تاریخ عضویت</label>
-                    <input type="Date" class="form-control" id="JoinDate" name="JoinDate" required  oninvalid="this.setCustomValidity('تاریخ مورد نیاز است')"
-                           oninput="this.setCustomValidity('')">
-                </div>
-            </div>
-
-            <button type="submit" class="btn btn-primary">ثبت</button>
-        </form>
+<div class="card-panel">
+  <div class="card-panel-header"><h2>افزودن مشتری جدید</h2></div>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="add_customer">
+    <div class="row g-3">
+      <div class="col-md-4">
+        <label for="id" class="form-label">انتخاب شخص</label>
+        <select class="form-select" id="id" name="id" required>
+          <option value="">انتخاب کنید...</option>
+          <?php foreach ($persons as $p): ?>
+            <option value="<?php echo e($p['PersonID']); ?>"><?php echo e($p['PersonID'] . ' — ' . $p['FirstName'] . ' ' . $p['LastName']); ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-5">
+        <label for="Address" class="form-label">آدرس</label>
+        <input type="text" class="form-control" id="Address" name="Address" required>
+      </div>
+      <div class="col-md-3">
+        <label for="JoinDate" class="form-label">تاریخ عضویت</label>
+        <input type="date" class="form-control" id="JoinDate" name="JoinDate" value="<?php echo date('Y-m-d'); ?>" required>
+      </div>
     </div>
-
-
-    <!-- جدول اطلاعات -->
-    <h3 class="mt-4">داده‌های مشتری</h3>
-    <div class="search-container">
-        <input type="text" id="search-input" class="search-input" placeholder="جستجو در جدول (کدملی، نام، آدرس و ...)">
-    </div>
-    <?php if (count($persons) > 0): ?>
-        <table class="table table-bordered mt-4">
-            <thead class="table-dark">
-                <tr>
-                    <th>کدملی</th>
-                    <th>نام و نام خانوادگی</th>
-                    <th>آدرس</th>
-                    <th>تاریخ عضویت</th>
-                    <th>ویرایش</th>
-                    <th>حذف</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($customers as $customer): ?>
-                    <tr>
-                        <td><?php echo $customer['CustomerID']; ?></td>
-                        <td><?php echo $customer['FirstName'] . " " . $customer['LastName']; ?></td>
-                        <td><?php echo htmlspecialchars($customer['Address']); ?></td>
-                        <td><?php echo htmlspecialchars($customer['JoinDate']); ?></td>
-                        <td>
-                            <button class="icon-btn edit-btn" onclick="openEditModal(<?php echo htmlspecialchars(json_encode($customer)); ?>)">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                        </td>
-                        <td>
-                            <form method="POST" action="">
-                                <input type="hidden" name="action" value="delete_customer">
-                                <input type="hidden" name="id" value="<?php echo $customer['CustomerID']; ?>">
-                                <button class="icon-btn delete-btn" onclick="return confirm('آیا مطمئن هستید؟')">
-                                    <i class="fas fa-trash-alt"></i>
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    <?php else: ?>
-        <div class="alert alert-danger">هیچ داده‌ای موجود نیست.</div>
-    <?php endif; ?>
+    <button type="submit" class="btn btn-primary mt-3"><i class="bi bi-plus-lg me-1"></i> ثبت مشتری</button>
+  </form>
 </div>
 
-<!-- پاپ‌آپ ویرایش -->
+<div class="card-panel">
+  <div class="card-panel-header">
+    <h2>فهرست مشتریان (<?php echo count($customers); ?>)</h2>
+    <input id="cusSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="جستجو در مشتریان..." oninput="filterTable('cusSearch','cusTable')">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="cusTable">
+      <thead>
+        <tr>
+          <th>شناسه</th>
+          <th>نام و نام خانوادگی</th>
+          <th>آدرس</th>
+          <th>تاریخ عضویت</th>
+          <th class="text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php if (count($customers) > 0): ?>
+        <?php foreach ($customers as $c): ?>
+          <tr>
+            <td class="fw-semibold"><?php echo e($c['CustomerID']); ?></td>
+            <td class="fw-semibold"><?php echo e($c['FirstName'] . ' ' . $c['LastName']); ?></td>
+            <td><?php echo e($c['Address']); ?></td>
+            <td><?php echo e($c['JoinDate']); ?></td>
+            <td class="text-center text-nowrap">
+              <button type="button" class="icon-btn edit-btn me-1" data-record="<?php echo e(json_encode($c, JSON_UNESCAPED_UNICODE)); ?>" onclick="openEditModal(JSON.parse(this.dataset.record))">
+                <i class="bi bi-pencil-fill"></i>
+              </button>
+              <form method="POST" action="" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="delete_customer">
+                <input type="hidden" name="id" value="<?php echo e($c['CustomerID']); ?>">
+                <button type="submit" class="icon-btn delete-btn" onclick="return confirm('آیا از حذف این مشتری مطمئن هستید؟')">
+                  <i class="bi bi-trash-fill"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <tr><td colspan="5" class="text-center text-muted py-4">هیچ مشتری‌ای ثبت نشده است.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-overlay" onclick="closeEditModal()"></div>
-<div class="modal" id="edit-modal">
-    <h2>ویرایش اطلاعات</h2>
-    <form method="POST" action="">
-        <input type="hidden" name="action" value="edit_customer">
-        
-        <label >کدملی</label>
-        <input type="text" name="id" id="edit-id">
-
-        <label >نام</label>
-        <input type="text" id="edit-FirstName" name="FirstName" placeholder="نام" readonly>
-        
-        <label >نام خانوادگی</label>
-        <input type="text" id="edit-LastName" name="LastName" placeholder="نام خانوادگی" readonly>
-
-        <label >آدرس</label>
-        <input type="text" id="edit-Address" name="Address" placeholder="آدرس" required  oninvalid="this.setCustomValidity('آدرس مورد نیاز است')"
-               oninput="this.setCustomValidity('')">
-        
-        <label >تاریخ عضویت</label>
-        <input type="date" id="edit-JoinDate" name="JoinDate" placeholder="تاریخ" required  oninvalid="this.setCustomValidity('تاریخ مورد نیاز است')"
-               oninput="this.setCustomValidity('')">
-
-        <button type="submit">ذخیره تغییرات</button>
-        <button type="button" class="cancel-btn" onclick="closeEditModal()">لغو</button>
-    </form>
+<div class="custom-modal" id="edit-modal">
+  <h5 class="fw-bold mb-3">ویرایش اطلاعات مشتری</h5>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="edit_customer">
+    <input type="hidden" name="id" id="edit-id">
+    <div class="mb-2"><label class="form-label">نام مشتری</label><input type="text" class="form-control" id="edit-fullname" readonly></div>
+    <div class="mb-2"><label class="form-label">آدرس</label><input type="text" class="form-control" id="edit-Address" name="Address" required></div>
+    <div class="mb-3"><label class="form-label">تاریخ عضویت</label><input type="date" class="form-control" id="edit-JoinDate" name="JoinDate" required></div>
+    <div class="d-flex gap-2 justify-content-end">
+      <button type="button" class="btn btn-light" onclick="closeEditModal()">لغو</button>
+      <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+    </div>
+  </form>
 </div>
 
 <script>
-    function openEditModal(customer) {
-            document.getElementById('edit-id').value = customer.CustomerID;
-            document.getElementById('edit-Address').value = customer.Address;
-            document.getElementById('edit-JoinDate').value = customer.JoinDate;
-
-            document.getElementById('edit-FirstName').value = customer.FirstName;
-            document.getElementById('edit-LastName').value = customer.LastName;
-
-
-            document.getElementById('edit-modal').classList.add('active');
-            document.getElementById('modal-overlay').classList.add('active');
-        }
-        function closeEditModal() {
-            document.getElementById('edit-modal').classList.remove('active');
-            document.getElementById('modal-overlay').classList.remove('active');
-        }
-
-
-    // برای باز شدن فرم
-    document.getElementById('toggle-add-form').addEventListener('click', function() {
-        const formDiv = document.getElementById('add-form');
-        if (formDiv.style.display === 'none') {
-            formDiv.style.display = 'block';
-            this.textContent = 'بستن فرم';
-        } else {
-            formDiv.style.display = 'none';
-            this.textContent = 'اضافه کردن مشتری';
-        }
-    });
-    document.querySelector('#add-form form').addEventListener('submit', function() {
-        document.getElementById('add-form').style.display = 'none';
-        document.getElementById('toggle-add-form').textContent = 'اضافه کردن مشتری';
-    });
-
-
-    // دکمه خونه
-    document.getElementById("homeBtn").addEventListener("click", function(e){
-        let ripple = document.createElement("span");
-        ripple.classList.add("ripple");
-
-        let rect = this.getBoundingClientRect();
-        ripple.style.left = (e.clientX - rect.left) + "px";
-        ripple.style.top = (e.clientY - rect.top) + "px";
-
-        this.appendChild(ripple);
-
-        setTimeout(() => {
-            ripple.remove();
-        }, 600);
-    });
+function openEditModal(c) {
+  document.getElementById('edit-id').value = c.CustomerID ?? '';
+  document.getElementById('edit-fullname').value = (c.FirstName || '') + ' ' + (c.LastName || '');
+  document.getElementById('edit-Address').value = c.Address || '';
+  document.getElementById('edit-JoinDate').value = c.JoinDate || '';
+  document.getElementById('edit-modal').classList.add('active');
+  document.getElementById('modal-overlay').classList.add('active');
+}
 </script>
-<script src="script.js"></script>
-</body>
-</html>
+<?php render_page_end(); ?>

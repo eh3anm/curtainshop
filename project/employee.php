@@ -1,333 +1,175 @@
-<!-- employee.php -->
 <?php
-include("db_connect.php");
+declare(strict_types=1);
 
-// پیام‌ها
-$add_message = "";
-$edit_message = "";
-$delete_message = "";
-$status = "";
+require_once __DIR__ . '/db_connect.php';
+require_once __DIR__ . '/includes/layout.php';
 
+$message = '';
+$status = '';
 
-// بررسی ارسال فرم برای افزودن کارمند
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['action'])) {
-    if ($_POST['action'] == "add_employee") {
-        $id = $_POST['id'];
-        $Role = $_POST['Role'];
-        $Salary = $_POST['Salary'];
-
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    if (!verify_csrf()) {
+        $message = 'توکن امنیتی فرم نامعتبر است.';
+        $status = 'error';
+    } else {
+        $action = (string) $_POST['action'];
         try {
-            // اجرای پروسیجر افزودن کارمند
-            $sql = "CALL AddEmployee(?, ?, ?)";
-            $stmt = $conn->prepare($sql);
-            $stmt->bind_param("iss", $id, $Role, $Salary);
-            if ($stmt->execute()) {
-                $add_message = "اطلاعات کارمند با موفقیت ذخیره شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ذخیره اطلاعات: " . $conn->error);
-            }
-        } catch (Exception $e) {
-            $add_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "edit_employee") {
-        $id = $_POST['id'];
-        $Role = $_POST['Role'];
-        $Salary = $_POST['Salary'];
+            if ($action === 'add_employee') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $role = trim((string) ($_POST['Role'] ?? ''));
+                $salary = (int) ($_POST['Salary'] ?? 0);
 
-        try {
-            // اجرای پروسیجر ویرایش کارمند
-            $sql = "CALL EditEmployee(?, ?, ?)";
-            $stmt = $conn->prepare($sql);
-            $stmt->bind_param("iss", $id, $Role, $Salary);
-            if ($stmt->execute()) {
-                $edit_message = "اطلاعات کارمند با موفقیت ویرایش شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ویرایش اطلاعات: " . $conn->error);
-            }
-        } catch (Exception $e) {
-            $edit_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "delete_employee") {
-        $id = intval($_POST['id']);
+                $stmt = $conn->prepare('CALL AddEmployee(?, ?, ?)');
+                $stmt->bind_param('isi', $id, $role, $salary);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'کارمند با موفقیت ثبت شد.';
+                $status = 'success';
+            } elseif ($action === 'edit_employee') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $role = trim((string) ($_POST['Role'] ?? ''));
+                $salary = (int) ($_POST['Salary'] ?? 0);
 
-        try {
-            // اجرای پروسیجر حذف کارمند
-            $sql = "CALL DeleteEmployee(?)";
-            $stmt = $conn->prepare($sql);
-            $stmt->bind_param("i", $id);
-            if ($stmt->execute()) {
-                $delete_message = "اطلاعات کارمند با موفقیت حذف شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در حذف اطلاعات: " . $conn->error);
+                $stmt = $conn->prepare('CALL EditEmployee(?, ?, ?)');
+                $stmt->bind_param('isi', $id, $role, $salary);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'اطلاعات کارمند با موفقیت ویرایش شد.';
+                $status = 'success';
+            } elseif ($action === 'delete_employee') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $stmt = $conn->prepare('CALL DeleteEmployee(?)');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'کارمند با موفقیت حذف شد.';
+                $status = 'success';
             }
-        } catch (Exception $e) {
-            $delete_message = $e->getMessage();
-            $status = "error";
+        } catch (Throwable $ex) {
+            $message = 'خطا در عملیات: ' . $ex->getMessage();
+            $status = 'error';
         }
     }
 }
 
-// دریافت اطلاعات کارمندان از پروسیجر
-$employees = [];
-$sql = "CALL GetEmployees2()";
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $employees[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
+$employees = fetch_proc($conn, 'CALL GetEmployees2()');
+$persons = fetch_proc($conn, 'CALL GetPersons2()');
+$conn->close();
 
-// دریافت اطلاعات اشخاص از پروسیجر
-$persons = [];
-$sql = "CALL GetPersons2()";
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $persons[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
-
+render_page_start('مدیریت کارمندان', 'employee');
 ?>
-
-<!DOCTYPE html>
-<html lang="fa">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مدیریت افراد</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://fonts.bunny.net/css?family=vazirmatn:400,500,700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
-
-</head>
-<body>
-
-<!-- Home Button -->
-<a href="http://localhost/jahed/index.html" class="home-btn" id="homeBtn">
-    <i class="fas fa-home"></i>
-    <span>صفحه اصلی</span>
-</a>
-
-<!--برای لودینگ-->
-<div id="loading" class="loading-overlay">
-    <span class="loader"></span>
+<div class="page-header">
+  <div>
+    <h1>مدیریت کارمندان</h1>
+    <p>تعیین نقش شغلی و حقوق پرسنل پرده‌سرا</p>
+  </div>
 </div>
 
-<div class="sidebar">
-    <h3>فرم‌ها</h3>
-    <ul>
-        <li><a href="person.php"><i class="fas fa-user"></i> شخص</a></li>
-        <li><a href="employee.php"><i class="fas fa-briefcase"></i> کارمند</a></li>
-        <li><a href="customer.php"><i class="fas fa-user-tie"></i> مشتری</a></li>
-        <li><a href="order.php"><i class="fas fa-shopping-cart"></i> سفارشات</a></li>
-        <li><a href="curtain.php"><i class="fas fa-window-maximize"></i> پرده</a></li>
-        <li><a href="peyment.php"><i class="fas fa-wallet"></i> پرداخت</a></li>
-    </ul>
-</div>
+<?php render_flash($message, $status); ?>
 
-
-<div class="container mt-5">
-    <!-- نمایش پیام‌ها -->
-    <?php if (!empty($add_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $add_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($edit_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $edit_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($delete_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $delete_message; ?>
-        </div>
-    <?php endif; ?>
-
-
-    <h2 class="text-center mb-4">اطلاعات کارمند</h2>
-    <button id="toggle-add-form" class="btn btn-primary mb-3">اضافه کردن کارمند</button>
-    <div id="add-form" style="display: none;">
-        <!-- فرم اطلاعات کارمند-->
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="add_employee">
-            <div class="mb-3">
-                <label for="id" class="form-label">کدملی شخص</label>
-                <select name="id" class="form-select" required>
-                    <option value="" disabled selected>انتخاب شخص</option>
-                    <?php foreach ($persons as $person): ?>
-                    <option value="<?php echo $person['PersonID']; ?>">
-                        <?php echo "کدملی: ".$person['PersonID']. " - ".$person['FirstName'] . " - " . $person['LastName']." - ".$person['PhoneNumber'] . " - " . $person['Email']; ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    <label for="Role" class="form-label">نقش</label>
-                    <input type="text" class="form-control" id="Role" name="Role" required pattern="^[آ-ی\s]+$"
-                           oninvalid="this.setCustomValidity('نقش باید فقط حروف فارسی باشد')"
-                           oninput="this.setCustomValidity('')">
-                </div>
-                <div class="col-md-6 mb-3">
-                    <label for="Salary" class="form-label">حقوق</label>
-                    <input type="Number" class="form-control" id="Salary" name="Salary" required pattern="[0-9]+"
-                           oninvalid="this.setCustomValidity('حقوق باید فقط عدد باشد')"
-                           oninput="this.setCustomValidity('')">
-                </div>
-            </div>
-            <button type="submit" class="btn btn-primary">ثبت</button>
-        </form>
+<div class="card-panel">
+  <div class="card-panel-header"><h2>افزودن کارمند جدید</h2></div>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="add_employee">
+    <div class="row g-3">
+      <div class="col-md-5">
+        <label for="id" class="form-label">انتخاب شخص</label>
+        <select class="form-select" id="id" name="id" required>
+          <option value="">انتخاب کنید...</option>
+          <?php foreach ($persons as $p): ?>
+            <option value="<?php echo e($p['PersonID']); ?>"><?php echo e($p['PersonID'] . ' — ' . $p['FirstName'] . ' ' . $p['LastName']); ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label for="Role" class="form-label">نقش / سمت</label>
+        <input type="text" class="form-control" id="Role" name="Role" placeholder="مثلاً طراح / نصاب" required>
+      </div>
+      <div class="col-md-3">
+        <label for="Salary" class="form-label">حقوق (تومان)</label>
+        <input type="number" min="0" class="form-control" id="Salary" name="Salary" required>
+      </div>
     </div>
-
-
-    <!-- جدول اطلاعات -->
-    <h3 class="mt-4">داده‌های شخص</h3>
-    <div class="search-container">
-        <input type="text" id="search-input" class="search-input" placeholder="جستجو در جدول (شناسه، نام، نقش و ...)">
-    </div>
-    <?php if (count($persons) > 0): ?>
-        <table class="table table-bordered mt-4">
-            <thead class="table-dark">
-                <tr>
-                    <th>کدملی</th>
-                    <th>نام و نام خانوادگی</th>
-                    <th>نقش</th>
-                    <th>حقوق</th>
-                    <th>ویرایش</th>
-                    <th>حذف</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($employees as $employee): ?>
-                    <tr>
-                        <td><?php echo $employee['EmployeeID']; ?></td>
-                        <td><?php echo $employee['FirstName'] . " " . $employee['LastName']; ?></td>
-                        <td><?php echo htmlspecialchars($employee['Role']); ?></td>
-                        <td><?php echo htmlspecialchars($employee['Salary']); ?></td>
-                        <td>
-                            <button class="icon-btn edit-btn" onclick="openEditModal(<?php echo htmlspecialchars(json_encode($employee)); ?>)">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                        </td>
-                        <td>
-                            <form method="POST" action="">
-                                <input type="hidden" name="action" value="delete_employee">
-                                <input type="hidden" name="id" value="<?php echo $employee['EmployeeID']; ?>">
-                                <button class="icon-btn delete-btn" onclick="return confirm('آیا مطمئن هستید؟')">
-                                    <i class="fas fa-trash-alt"></i>
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    <?php else: ?>
-        <div class="alert alert-danger">هیچ داده‌ای موجود نیست.</div>
-    <?php endif; ?>
+    <button type="submit" class="btn btn-primary mt-3"><i class="bi bi-plus-lg me-1"></i> ثبت کارمند</button>
+  </form>
 </div>
 
-<!-- پاپ‌آپ ویرایش -->
+<div class="card-panel">
+  <div class="card-panel-header">
+    <h2>فهرست کارمندان (<?php echo count($employees); ?>)</h2>
+    <input id="empSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="جستجو در کارمندان..." oninput="filterTable('empSearch','empTable')">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="empTable">
+      <thead>
+        <tr>
+          <th>شناسه</th>
+          <th>نام و نام خانوادگی</th>
+          <th>سمت</th>
+          <th>حقوق</th>
+          <th class="text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php if (count($employees) > 0): ?>
+        <?php foreach ($employees as $emp): ?>
+          <tr>
+            <td class="fw-semibold"><?php echo e($emp['EmployeeID']); ?></td>
+            <td class="fw-semibold"><?php echo e($emp['FirstName'] . ' ' . $emp['LastName']); ?></td>
+            <td><span class="badge text-bg-light border"><?php echo e($emp['Role']); ?></span></td>
+            <td class="fw-bold"><?php echo number_format((float) $emp['Salary']); ?> تومان</td>
+            <td class="text-center text-nowrap">
+              <button type="button" class="icon-btn edit-btn me-1" data-record="<?php echo e(json_encode($emp, JSON_UNESCAPED_UNICODE)); ?>" onclick="openEditModal(JSON.parse(this.dataset.record))">
+                <i class="bi bi-pencil-fill"></i>
+              </button>
+              <form method="POST" action="" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="delete_employee">
+                <input type="hidden" name="id" value="<?php echo e($emp['EmployeeID']); ?>">
+                <button type="submit" class="icon-btn delete-btn" onclick="return confirm('آیا از حذف این کارمند مطمئن هستید؟')">
+                  <i class="bi bi-trash-fill"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <tr><td colspan="5" class="text-center text-muted py-4">هیچ کارمندی ثبت نشده است.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-overlay" onclick="closeEditModal()"></div>
-<div class="modal" id="edit-modal">
-    <h2>ویرایش اطلاعات</h2>
-    <form method="POST" action="">
-        <input type="hidden" name="action" value="edit_employee">
-        
-        <label >کدملی</label>
-        <input type="text" name="id" id="edit-id" readonly>
-
-        <label >نام</label>
-        <input type="text" id="edit-FirstName" name="FirstName" placeholder="نام" readonly>
-        
-        <label >نام خانوادگی</label>
-        <input type="text" id="edit-LastName" name="LastName" placeholder="نام خانوادگی" readonly>
-
-        <label >نقش</label>
-        <input type="text" id="edit-Role" name="Role" placeholder="نقش" required pattern="^[آ-ی\s]+$"
-               oninvalid="this.setCustomValidity('نقش باید فقط حروف فارسی باشد')"
-               oninput="this.setCustomValidity('')">
-        
-        <label >حقوق</label>
-        <input type="Number" id="edit-Salary" name="Salary" placeholder="حقوق" required pattern="[0-9]+"
-               oninvalid="this.setCustomValidity('حقوق باید فقط عدد باشد')"
-               oninput="this.setCustomValidity('')">>
-
-        <button type="submit">ذخیره تغییرات</button>
-        <button type="button" class="cancel-btn" onclick="closeEditModal()">لغو</button>
-    </form>
+<div class="custom-modal" id="edit-modal">
+  <h5 class="fw-bold mb-3">ویرایش اطلاعات کارمند</h5>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="edit_employee">
+    <input type="hidden" name="id" id="edit-id">
+    <div class="mb-2"><label class="form-label">نام کارمند</label><input type="text" class="form-control" id="edit-fullname" readonly></div>
+    <div class="mb-2"><label class="form-label">سمت</label><input type="text" class="form-control" id="edit-Role" name="Role" required></div>
+    <div class="mb-3"><label class="form-label">حقوق (تومان)</label><input type="number" min="0" class="form-control" id="edit-Salary" name="Salary" required></div>
+    <div class="d-flex gap-2 justify-content-end">
+      <button type="button" class="btn btn-light" onclick="closeEditModal()">لغو</button>
+      <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+    </div>
+  </form>
 </div>
 
 <script>
-    function openEditModal(employee) {
-            document.getElementById('edit-id').value = employee.EmployeeID;
-            document.getElementById('edit-Role').value = employee.Role;
-            document.getElementById('edit-Salary').value = employee.Salary;
-
-            document.getElementById('edit-FirstName').value = employee.FirstName;
-            document.getElementById('edit-LastName').value = employee.LastName;
-
-
-            document.getElementById('edit-modal').classList.add('active');
-            document.getElementById('modal-overlay').classList.add('active');
-        }
-        function closeEditModal() {
-            document.getElementById('edit-modal').classList.remove('active');
-            document.getElementById('modal-overlay').classList.remove('active');
-        }
-
-
-    // برای باز شدن فرم
-    document.getElementById('toggle-add-form').addEventListener('click', function() {
-        const formDiv = document.getElementById('add-form');
-        if (formDiv.style.display === 'none') {
-            formDiv.style.display = 'block';
-            this.textContent = 'بستن فرم';
-        } else {
-            formDiv.style.display = 'none';
-            this.textContent = 'اضافه کردن کارمند';
-        }
-    });
-    document.querySelector('#add-form form').addEventListener('submit', function() {
-        document.getElementById('add-form').style.display = 'none';
-        document.getElementById('toggle-add-form').textContent = 'اضافه کردن کارمند';
-    });
-
-
-    // دکمه خونه
-    document.getElementById("homeBtn").addEventListener("click", function(e){
-        let ripple = document.createElement("span");
-        ripple.classList.add("ripple");
-
-        let rect = this.getBoundingClientRect();
-        ripple.style.left = (e.clientX - rect.left) + "px";
-        ripple.style.top = (e.clientY - rect.top) + "px";
-
-        this.appendChild(ripple);
-
-        setTimeout(() => {
-            ripple.remove();
-        }, 600);
-    });
+function openEditModal(emp) {
+  document.getElementById('edit-id').value = emp.EmployeeID ?? '';
+  document.getElementById('edit-fullname').value = (emp.FirstName || '') + ' ' + (emp.LastName || '');
+  document.getElementById('edit-Role').value = emp.Role || '';
+  document.getElementById('edit-Salary').value = emp.Salary ?? 0;
+  document.getElementById('edit-modal').classList.add('active');
+  document.getElementById('modal-overlay').classList.add('active');
+}
 </script>
-<script src="script.js"></script>
-</body>
-</html>
+<?php render_page_end(); ?>
